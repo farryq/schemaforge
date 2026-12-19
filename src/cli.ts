@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { convertTools } from "./converter.js";
+import { diffSchemas, type SchemaDiffReport } from "./diff.js";
 import { fixSchema } from "./fixer.js";
+import { extractSchemaFromTypeScript } from "./fromTs.js";
 import { generateSample } from "./sample.js";
 import type { CheckReport, JsonObject, ProviderTarget, ToolFormat } from "./types.js";
 import { validateSchema } from "./validator.js";
@@ -52,6 +54,22 @@ function renderCheckReport(report: CheckReport): string {
   return lines.join("\n");
 }
 
+function renderDiffReport(report: SchemaDiffReport): string {
+  const status = report.compatible ? "COMPATIBLE" : "BREAKING";
+  const lines = [
+    `schemaforge diff — ${status} | ${report.breakingCount} breaking, ${report.nonBreakingCount} non-breaking`,
+  ];
+  if (report.changes.length === 0) {
+    lines.push("  ✓ No schema differences detected.");
+    return lines.join("\n");
+  }
+  lines.push("");
+  for (const c of report.changes) {
+    lines.push(`  [${c.severity.toUpperCase().padEnd(12)}] ${c.kind} (${c.path}) — ${c.message}`);
+  }
+  return lines.join("\n");
+}
+
 function writeOutOrPrint(content: string, outPath?: string): void {
   if (outPath) {
     const dest = path.resolve(outPath);
@@ -66,11 +84,13 @@ function writeOutOrPrint(content: string, outPath?: string): void {
 function main(): void {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
-    console.log(`schemaforge v0.1.0 — JSON Schema strict-mode linter, auto-fixer & cross-provider LLM tool converter
+    console.log(`schemaforge v0.2.0 — JSON Schema strict-mode linter, auto-fixer, diff, TS extractor & LLM tool converter
 
 Usage:
   schemaforge check <schema.json> [--target openai-strict|anthropic|gemini|all] [--json] [--ci]
   schemaforge fix <schema.json> --target openai-strict|anthropic|gemini [--no-hints] [--out fixed.json]
+  schemaforge diff <old.json> <new.json> [--json] [--ci]
+  schemaforge from-ts <types.ts> [--type InterfaceName] [--target openai-strict|anthropic|gemini] [--out schema.json]
   schemaforge convert <tools.json> --from mcp|openai|anthropic|gemini --to openai|anthropic|gemini|mcp [--no-strict] [--out converted.json]
   schemaforge sample <schema.json> [--out sample.json]
   schemaforge --demo [--json]`);
@@ -98,10 +118,44 @@ Usage:
   }
 
   const cmd = args[0];
-  const flagsWithValues = new Set(["--target", "--from", "--to", "--out", "--output"]);
+  const flagsWithValues = new Set(["--target", "--from", "--to", "--out", "--output", "--type"]);
   const rest = args.slice(1);
-  const fileArg = rest.find((a, i) => !a.startsWith("-") && !flagsWithValues.has(rest[i - 1] ?? ""));
+  const positionals = rest.filter((a, i) => !a.startsWith("-") && !flagsWithValues.has(rest[i - 1] ?? ""));
 
+  if (cmd === "diff") {
+    if (positionals.length < 2) {
+      console.error("Error: provide <old.json> <new.json> for `schemaforge diff`");
+      process.exitCode = 2;
+      return;
+    }
+    const oldSchema = JSON.parse(fs.readFileSync(path.resolve(positionals[0]), "utf8")) as JsonObject;
+    const newSchema = JSON.parse(fs.readFileSync(path.resolve(positionals[1]), "utf8")) as JsonObject;
+    const report = diffSchemas(oldSchema, newSchema);
+    writeOutOrPrint(isJson ? JSON.stringify(report, null, 2) : renderDiffReport(report), outPath);
+    if (isCi && !report.compatible) {
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (cmd === "from-ts") {
+    if (positionals.length < 1) {
+      console.error("Error: provide <types.ts> for `schemaforge from-ts`");
+      process.exitCode = 2;
+      return;
+    }
+    const source = fs.readFileSync(path.resolve(positionals[0]), "utf8");
+    const typeName = argVal(rest, "--type");
+    const target = argVal(rest, "--target") as ProviderTarget | undefined;
+    let schema = extractSchemaFromTypeScript(source, typeName);
+    if (target) {
+      schema = fixSchema(schema, target).schema;
+    }
+    writeOutOrPrint(JSON.stringify(schema, null, 2), outPath);
+    return;
+  }
+
+  const fileArg = positionals[0];
   if (!fileArg) {
     console.error(`Error: provide an input JSON file for \`schemaforge ${cmd}\``);
     process.exitCode = 2;

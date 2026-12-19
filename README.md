@@ -30,6 +30,12 @@ npx @farryq/schemaforge fix schema.json --target gemini --out schema.gemini.json
 # Convert MCP tools/list JSON into OpenAI strict function tools
 npx @farryq/schemaforge convert mcp-tools.json --from mcp --to openai --out openai-tools.json
 
+# Extract JSON Schema directly from a TypeScript interface & harden for OpenAI strict mode
+npx @farryq/schemaforge from-ts src/types.ts --type SearchArgs --target openai-strict --out search.schema.json
+
+# Diff two schema versions in CI to block breaking tool parameter changes
+npx @farryq/schemaforge diff tool.v1.json tool.v2.json --ci
+
 # Generate a deterministic valid mock payload for unit tests
 npx @farryq/schemaforge sample schema.json
 
