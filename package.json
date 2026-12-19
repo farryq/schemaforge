@@ -1,6 +1,6 @@
 {
   "name": "@farryq/schemaforge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency JSON Schema strict-mode linter, auto-fixer, cross-provider tool converter (OpenAI Structured Outputs, Anthropic Tool Use, Gemini, MCP) & deterministic sample generator.",
   "type": "module",
   "license": "MIT",

@@ -70,6 +70,44 @@ function renderDiffReport(report: SchemaDiffReport): string {
   return lines.join("\n");
 }
 
+function renderCheckMarkdown(report: CheckReport): string {
+  const status = report.valid ? "PASS" : "FAIL";
+  const lines = [
+    `### 🧬 schemaforge Check (\`${report.target}\`) — **${status}**`,
+    "",
+    `Errors: **${report.errorCount}** · Warnings: **${report.warningCount}** · Props: ${report.propertyCount} · Max depth: ${report.maxDepth}`,
+    "",
+  ];
+  if (report.findings.length === 0) {
+    lines.push("Schema is strictly compatible.");
+    return lines.join("\n");
+  }
+  lines.push("| Severity | Target | Rule | Path | Message |", "| :---: | :--- | :--- | :--- | :--- |");
+  for (const f of report.findings) {
+    lines.push(`| \`${f.severity.toUpperCase()}\` | \`${f.target}\` | \`${f.rule}\` | \`${f.path}\` | ${f.message} |`);
+  }
+  return lines.join("\n");
+}
+
+function renderDiffMarkdown(report: SchemaDiffReport): string {
+  const status = report.compatible ? "COMPATIBLE" : "BREAKING";
+  const lines = [
+    `### 🧬 schemaforge Diff — **${status}**`,
+    "",
+    `Breaking: **${report.breakingCount}** · Non-breaking: **${report.nonBreakingCount}**`,
+    "",
+  ];
+  if (report.changes.length === 0) {
+    lines.push("No schema differences detected.");
+    return lines.join("\n");
+  }
+  lines.push("| Severity | Kind | Path | Change |", "| :---: | :--- | :--- | :--- |");
+  for (const c of report.changes) {
+    lines.push(`| \`${c.severity.toUpperCase()}\` | \`${c.kind}\` | \`${c.path}\` | ${c.message} |`);
+  }
+  return lines.join("\n");
+}
+
 function writeOutOrPrint(content: string, outPath?: string): void {
   if (outPath) {
     const dest = path.resolve(outPath);
@@ -84,20 +122,21 @@ function writeOutOrPrint(content: string, outPath?: string): void {
 function main(): void {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
-    console.log(`schemaforge v0.2.0 — JSON Schema strict-mode linter, auto-fixer, diff, TS extractor & LLM tool converter
+    console.log(`schemaforge v0.3.0 — JSON Schema strict-mode linter, auto-fixer, diff, TS extractor & LLM tool converter
 
 Usage:
-  schemaforge check <schema.json> [--target openai-strict|anthropic|gemini|all] [--json] [--ci]
+  schemaforge check <schema.json> [--target openai-strict|anthropic|gemini|all] [--markdown] [--json] [--ci]
   schemaforge fix <schema.json> --target openai-strict|anthropic|gemini [--no-hints] [--out fixed.json]
-  schemaforge diff <old.json> <new.json> [--json] [--ci]
+  schemaforge diff <old.json> <new.json> [--markdown] [--json] [--ci]
   schemaforge from-ts <types.ts> [--type InterfaceName] [--target openai-strict|anthropic|gemini] [--out schema.json]
   schemaforge convert <tools.json> --from mcp|openai|anthropic|gemini --to openai|anthropic|gemini|mcp [--no-strict] [--out converted.json]
   schemaforge sample <schema.json> [--out sample.json]
-  schemaforge --demo [--json]`);
+  schemaforge --demo [--markdown] [--json]`);
     return;
   }
 
   const isJson = args.includes("--json");
+  const isMarkdown = args.includes("--markdown");
   const isCi = args.includes("--ci");
   const outPath = argVal(args, "--out") ?? argVal(args, "--output");
 
@@ -108,6 +147,8 @@ Usage:
     const afterOai = validateSchema(fixedOai.schema, "openai-strict");
     if (isJson) {
       writeOutOrPrint(JSON.stringify({ before, fixedOpenAI: fixedOai, afterOpenAI: afterOai }, null, 2), outPath);
+    } else if (isMarkdown) {
+      console.log(renderCheckMarkdown(before));
     } else {
       console.log(renderCheckReport(before));
       console.log("");
@@ -131,7 +172,10 @@ Usage:
     const oldSchema = JSON.parse(fs.readFileSync(path.resolve(positionals[0]), "utf8")) as JsonObject;
     const newSchema = JSON.parse(fs.readFileSync(path.resolve(positionals[1]), "utf8")) as JsonObject;
     const report = diffSchemas(oldSchema, newSchema);
-    writeOutOrPrint(isJson ? JSON.stringify(report, null, 2) : renderDiffReport(report), outPath);
+    writeOutOrPrint(
+      isJson ? JSON.stringify(report, null, 2) : isMarkdown ? renderDiffMarkdown(report) : renderDiffReport(report),
+      outPath
+    );
     if (isCi && !report.compatible) {
       process.exitCode = 1;
     }
@@ -167,7 +211,10 @@ Usage:
   if (cmd === "check") {
     const target = (argVal(rest, "--target") ?? "all") as ProviderTarget | "all";
     const report = validateSchema(parsed as JsonObject, target);
-    writeOutOrPrint(isJson ? JSON.stringify(report, null, 2) : renderCheckReport(report), outPath);
+    writeOutOrPrint(
+      isJson ? JSON.stringify(report, null, 2) : isMarkdown ? renderCheckMarkdown(report) : renderCheckReport(report),
+      outPath
+    );
     if (isCi && !report.valid) {
       process.exitCode = 1;
     }
