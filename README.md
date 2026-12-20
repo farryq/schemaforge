@@ -54,6 +54,16 @@ const openaiTools = convertTools(mcpToolsJson, "mcp", "openai", { strict: true }
 const mockPayload = generateSample(mySchema);
 ```
 
+## GitHub Actions
+
+```yaml
+- uses: farryq/schemaforge@v0.4.0
+  with:
+    schema: schema.json
+    target: all
+    markdown-summary: "true"
+```
+
 ## License
 
 MIT © farryq

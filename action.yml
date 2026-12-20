@@ -1,0 +1,30 @@
+name: "schemaforge JSON Schema Linter"
+description: "Lint JSON Schemas for OpenAI Structured Outputs, Anthropic Tool Use & Gemini responseSchema compatibility in CI."
+author: "farryq"
+branding:
+  icon: "check-square"
+  color: "blue"
+inputs:
+  schema:
+    description: "Path to JSON Schema file to check"
+    required: true
+  target:
+    description: "Target provider (openai-strict, anthropic, gemini, or all)"
+    required: false
+    default: "all"
+  markdown-summary:
+    description: "Append Markdown report to GITHUB_STEP_SUMMARY"
+    required: false
+    default: "true"
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - shell: bash
+      run: |
+        if [ "${{ inputs.markdown-summary }}" = "true" ]; then
+          npx -y @farryq/schemaforge@0.4.0 check "${{ inputs.schema }}" --target "${{ inputs.target }}" --markdown >> "$GITHUB_STEP_SUMMARY"
+        fi
+        npx -y @farryq/schemaforge@0.4.0 check "${{ inputs.schema }}" --target "${{ inputs.target }}" --ci
